@@ -353,3 +353,111 @@ TEST(EventDispatcher, ConcurrentBindAndTriggerDoNotRace)
   // here — but there must be no crash, data corruption, or sanitizer errors.
   SUCCEED();
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// EventHandle
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(EventHandle, ReleasesListenerOnDestruction)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  {
+    Notify::EventHandle handle = dispatcher.BindScoped<FooEvent>(
+      [&](const FooEvent&) { ++callCount; }
+    );
+    dispatcher.Trigger(FooEvent{});
+    EXPECT_EQ(callCount, 1);
+  } // handle destroyed here
+
+  dispatcher.Trigger(FooEvent{});
+  EXPECT_EQ(callCount, 1);
+}
+
+TEST(EventHandle, ManualReleaseUnbindsListener)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  Notify::EventHandle handle = dispatcher.BindScoped<FooEvent>(
+    [&](const FooEvent&) { ++callCount; }
+  );
+
+  handle.Release();
+  dispatcher.Trigger(FooEvent{});
+
+  EXPECT_EQ(callCount, 0);
+}
+
+TEST(EventHandle, IsValidReflectsState)
+{
+  Notify::EventDispatcher dispatcher;
+
+  Notify::EventHandle handle = dispatcher.BindScoped<FooEvent>(
+    [](const FooEvent&) {}
+  );
+
+  EXPECT_TRUE(handle.IsValid());
+  handle.Release();
+  EXPECT_FALSE(handle.IsValid());
+}
+
+TEST(EventHandle, DefaultConstructedHandleIsInvalid)
+{
+  Notify::EventHandle handle;
+  EXPECT_FALSE(handle.IsValid());
+}
+
+TEST(EventHandle, MoveTransfersOwnership)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  Notify::EventHandle handleA = dispatcher.BindScoped<FooEvent>(
+    [&](const FooEvent&) { ++callCount; }
+  );
+
+  Notify::EventHandle handleB = std::move(handleA);
+
+  EXPECT_FALSE(handleA.IsValid());
+  EXPECT_TRUE(handleB.IsValid());
+
+  dispatcher.Trigger(FooEvent{});
+  EXPECT_EQ(callCount, 1);
+}
+
+TEST(EventHandle, MoveAssignmentReleasesExistingListener)
+{
+  Notify::EventDispatcher dispatcher;
+  int aCount = 0;
+  int bCount = 0;
+
+  Notify::EventHandle handleA = dispatcher.BindScoped<FooEvent>(
+    [&](const FooEvent&) { ++aCount; }
+  );
+
+  Notify::EventHandle handleB = dispatcher.BindScoped<FooEvent>(
+    [&](const FooEvent&) { ++bCount; }
+  );
+
+  // Moving A into B should release B's existing listener first.
+  handleB = std::move(handleA);
+
+  dispatcher.Trigger(FooEvent{});
+
+  EXPECT_EQ(aCount, 1); // A's listener still alive via handleB
+  EXPECT_EQ(bCount, 0); // B's listener was released by the move assignment
+}
+
+TEST(EventHandle, DoubleReleaseDoesNotThrow)
+{
+  Notify::EventDispatcher dispatcher;
+
+  Notify::EventHandle handle = dispatcher.BindScoped<FooEvent>(
+    [](const FooEvent&) {}
+  );
+
+  handle.Release();
+  EXPECT_NO_THROW(handle.Release());
+}

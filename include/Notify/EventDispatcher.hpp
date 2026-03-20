@@ -11,6 +11,8 @@
 
 NOTIFY_NAMESPACE_BEGIN
 
+class EventHandle;
+
 class EventDispatcher
 {
 public:
@@ -32,6 +34,9 @@ public:
 
     return m_NextListenerID++;
   }
+
+  template <typename EventType>
+  [[nodiscard]] EventHandle BindScoped(const std::function<void(const EventType&)>& callback);
 
   void Unbind(const ListenerID& id)
   {
@@ -149,3 +154,5 @@ private:
 };
 
 NOTIFY_NAMESPACE_END
+
+#include "Notify/EventHandle.hpp"
