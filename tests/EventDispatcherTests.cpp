@@ -461,3 +461,149 @@ TEST(EventHandle, DoubleReleaseDoesNotThrow)
   handle.Release();
   EXPECT_NO_THROW(handle.Release());
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ScopedEventDispatcher
+// ─────────────────────────────────────────────────────────────────────────────
+
+TEST(ScopedEventDispatcher, ReleasesAllListenersOnDestruction)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  {
+    Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+    scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+    scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+    dispatcher.Trigger(FooEvent{});
+    EXPECT_EQ(callCount, 2);
+  }
+
+  dispatcher.Trigger(FooEvent{});
+  EXPECT_EQ(callCount, 2);
+}
+
+TEST(ScopedEventDispatcher, ManualReleaseUnbindsAllListeners)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+
+  scope.Release();
+  dispatcher.Trigger(FooEvent{});
+
+  EXPECT_EQ(callCount, 0);
+}
+
+TEST(ScopedEventDispatcher, UnbindRemovesOnlyTargetListener)
+{
+  Notify::EventDispatcher dispatcher;
+  int aCount = 0;
+  int bCount = 0;
+
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+  const Notify::EventDispatcher::ListenerID idA = scope.Bind<FooEvent>([&](const FooEvent&) { ++aCount; });
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++bCount; });
+
+  scope.Unbind(idA);
+  dispatcher.Trigger(FooEvent{});
+
+  EXPECT_EQ(aCount, 0);
+  EXPECT_EQ(bCount, 1);
+}
+
+TEST(ScopedEventDispatcher, UnbindExternalIDDoesNothing)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  // Bind directly on the dispatcher, not through the scope.
+  const Notify::EventDispatcher::ListenerID externalID =
+    dispatcher.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+
+  // Attempting to unbind an ID not owned by the scope should be a no-op.
+  scope.Unbind(externalID);
+  dispatcher.Trigger(FooEvent{});
+
+  EXPECT_EQ(callCount, 1);
+
+  dispatcher.Unbind(externalID);
+}
+
+TEST(ScopedEventDispatcher, ClearAllRemovesAllListeners)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+  scope.Bind<BarEvent>([&](const BarEvent&) { ++callCount; });
+
+  scope.Clear();
+  dispatcher.Trigger(FooEvent{});
+  dispatcher.Trigger(BarEvent{});
+
+  EXPECT_EQ(callCount, 0);
+}
+
+TEST(ScopedEventDispatcher, ClearAllKeepsDispatcherAttached)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+  scope.Clear();
+
+  // Scope should still be usable after Clear.
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+  dispatcher.Trigger(FooEvent{});
+
+  EXPECT_EQ(callCount, 1);
+}
+
+TEST(ScopedEventDispatcher, ClearTypedRemovesOnlyThatType)
+{
+  Notify::EventDispatcher dispatcher;
+  int fooCount = 0;
+  int barCount = 0;
+
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+  scope.Bind<FooEvent>([&](const FooEvent&) { ++fooCount; });
+  scope.Bind<BarEvent>([&](const BarEvent&) { ++barCount; });
+
+  scope.Clear<FooEvent>();
+  dispatcher.Trigger(FooEvent{});
+  dispatcher.Trigger(BarEvent{});
+
+  EXPECT_EQ(fooCount, 0);
+  EXPECT_EQ(barCount, 1);
+}
+
+TEST(ScopedEventDispatcher, MoveTransfersOwnership)
+{
+  Notify::EventDispatcher dispatcher;
+  int callCount = 0;
+
+  Notify::ScopedEventDispatcher scopeA = dispatcher.CreateScopedDispatcher();
+  scopeA.Bind<FooEvent>([&](const FooEvent&) { ++callCount; });
+
+  Notify::ScopedEventDispatcher scopeB = std::move(scopeA);
+
+  EXPECT_FALSE(scopeA.IsValid());
+  EXPECT_TRUE(scopeB.IsValid());
+
+  dispatcher.Trigger(FooEvent{});
+  EXPECT_EQ(callCount, 1);
+}
+
+TEST(ScopedEventDispatcher, DefaultConstructedIsInvalid)
+{
+  Notify::ScopedEventDispatcher scope;
+  EXPECT_FALSE(scope.IsValid());
+}

@@ -12,6 +12,7 @@
 NOTIFY_NAMESPACE_BEGIN
 
 class EventHandle;
+class ScopedEventDispatcher;
 
 class EventDispatcher
 {
@@ -19,6 +20,8 @@ public:
   using EventTypeID = uint32_t;
   using ListenerID = uint64_t;
   using EventCallback = std::function<void(const void*)>;
+
+  static constexpr ListenerID InvalidListenerID = 0;
 
 public:
   EventDispatcher() = default;
@@ -37,6 +40,8 @@ public:
 
   template <typename EventType>
   [[nodiscard]] EventHandle BindScoped(const std::function<void(const EventType&)>& callback);
+
+  [[nodiscard]] ScopedEventDispatcher CreateScopedDispatcher();
 
   void Unbind(const ListenerID& id)
   {
@@ -124,9 +129,8 @@ public:
     }
   }
 
-private:
   template <typename T>
-  constexpr EventTypeID GetEventTypeID() {
+  static constexpr EventTypeID GetEventTypeID() {
     #if defined(_MSC_VER)
       constexpr std::string_view sig = __FUNCSIG__;
     #elif defined(__clang__) || defined(__GNUC__)
@@ -156,3 +160,4 @@ private:
 NOTIFY_NAMESPACE_END
 
 #include "Notify/EventHandle.hpp"
+#include "Notify/ScopedEventDispatcher.hpp"

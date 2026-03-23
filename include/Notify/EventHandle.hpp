@@ -20,7 +20,7 @@ public:
     : m_Dispatcher(other.m_Dispatcher), m_ID(other.m_ID)
   {
     other.m_Dispatcher = nullptr;
-    other.m_ID = 0;
+    other.m_ID = EventDispatcher::InvalidListenerID;
   }
 
   EventHandle& operator=(EventHandle&& other) noexcept
@@ -31,7 +31,7 @@ public:
       m_Dispatcher = other.m_Dispatcher;
       m_ID         = other.m_ID;
       other.m_Dispatcher = nullptr;
-      other.m_ID         = 0;
+      other.m_ID         = EventDispatcher::InvalidListenerID;
     }
 
     return *this;
@@ -39,21 +39,21 @@ public:
 
   void Release()
   {
-    if (m_Dispatcher && m_ID != 0)
+    if (m_Dispatcher && m_ID != EventDispatcher::InvalidListenerID)
     {
       m_Dispatcher->Unbind(m_ID);
       m_Dispatcher = nullptr;
-      m_ID = 0;
+      m_ID = EventDispatcher::InvalidListenerID;
     }
   }
 
-  [[nodiscard]] bool IsValid() const { return m_Dispatcher != nullptr && m_ID != 0; }
+  [[nodiscard]] bool IsValid() const { return m_Dispatcher != nullptr && m_ID != EventDispatcher::InvalidListenerID; }
   [[nodiscard]] EventDispatcher::ListenerID GetID() const { return m_ID; }
   [[nodiscard]] EventDispatcher* GetDispatcher() const { return m_Dispatcher; }
 
 private:
   EventDispatcher* m_Dispatcher = nullptr;
-  EventDispatcher::ListenerID m_ID = 0;
+  EventDispatcher::ListenerID m_ID = EventDispatcher::InvalidListenerID;
 };
 
 template <typename EventType>

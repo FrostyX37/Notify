@@ -18,6 +18,7 @@ dispatcher.Trigger(PlayerDeathEvent{ .PlayerName = "Arthur" });
 - **Deferred dispatch** — queue events from any thread and flush them on the main thread
 - **O(1) unbind** — reverse index map makes listener removal constant time regardless of listener count
 - **RAII listeners** — `EventHandle` automatically unbinds when it goes out of scope
+- **Scoped dispatcher** — `ScopedEventDispatcher` groups multiple listeners under one owner, all unbound automatically on release
 - **No dependencies** — single header, standard C++23
 
 ## Integration
@@ -161,6 +162,47 @@ Remove all listeners, or all listeners for a specific event type:
 ```cpp
 dispatcher.Clear();               // removes everything
 dispatcher.Clear<FooEvent>();     // removes only FooEvent listeners
+```
+
+### ScopedEventDispatcher
+Include `Notify/ScopedEventDispatcher.hpp` to group multiple listeners under a single owner. All listeners are unbound automatically when the scope is released or destroyed:
+```cpp
+#include "Notify/ScopedEventDispatcher.hpp"
+
+Notify::EventDispatcher dispatcher;
+
+{
+  Notify::ScopedEventDispatcher scope = dispatcher.CreateScopedDispatcher();
+
+  scope.Bind<FooEvent>([](const FooEvent& e) { ... });
+  scope.Bind<BarEvent>([](const BarEvent& e) { ... });
+  scope.Bind<FooEvent>([](const FooEvent& e) { ... });
+
+} // all three listeners unbound automatically
+```
+
+Individual listeners can be removed by ID, and the scope remains usable afterward:
+```cpp
+Notify::EventDispatcher::ListenerID id = scope.Bind<FooEvent>([](const FooEvent& e) { ... });
+scope.Unbind(id); // only removes listeners registered through this scope
+```
+
+Note that `Unbind` will only remove IDs that were registered through the scope itself — passing an external ID is a safe no-op.
+
+Stored as a member variable, it ties all listener lifetimes to the owning object:
+```cpp
+struct MySystem
+{
+  MySystem(Notify::EventDispatcher& dispatcher)
+    : m_Scope(dispatcher.CreateScopedDispatcher())
+  {
+    m_Scope.Bind<FooEvent>([](const FooEvent& e) { ... });
+    m_Scope.Bind<BarEvent>([](const BarEvent& e) { ... });
+  }
+
+  Notify::ScopedEventDispatcher m_Scope;
+};
+// All listeners unbound when MySystem is destroyed.
 ```
 
 ## Building tests
